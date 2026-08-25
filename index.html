@@ -347,7 +347,7 @@
         </div>
       </div>
 
-      <div class="name">梁文谷</div>
+      <div class="name" id="name">梁文谷</div>
       <div class="badge" id="badge">--</div>
     </section>
 
@@ -425,6 +425,7 @@
     playhead: document.getElementById("playhead"),
     countdown: document.getElementById("countdown"),
     badge: document.getElementById("badge"),
+    name: document.getElementById("name"),
     mascotImg: document.getElementById("mascotImg"),
     tableTitle: document.getElementById("tableTitle"),
     rows: document.getElementById("priceRows")
@@ -538,18 +539,20 @@
       ? "今日周末，全天按空闲（谷）时段计费"
       : "今日工作日，高峰时段 09:00–12:00、14:00–18:00";
 
-    // 徽章 + 头像
+    // 徽章 + 名字 + 头像
     if (valley) {
       el.badge.textContent = "当前处于空闲（谷）时段";
       el.badge.classList.remove("peak");
       el.barLabel.classList.remove("now-peak");
       el.barLabel.innerHTML = '<span class="glyph"></span>低谷时段';
+      el.name.textContent = "梁文谷";
       el.mascotImg.src = "mascot_valley.png";
     } else {
       el.badge.textContent = "当前处于高峰时段";
       el.badge.classList.add("peak");
       el.barLabel.classList.add("now-peak");
       el.barLabel.innerHTML = '<span class="glyph"></span>高峰时段';
+      el.name.textContent = "梁文峰";
       el.mascotImg.src = "mascot_peak.png";
     }
 
