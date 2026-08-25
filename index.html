@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>DeepSeek API 定价 · 时段计费面板</title>
+<style>
+  :root {
+    --accent:      #3aa0f0;   /* 主蓝色(名称/状态) */
+    --accent-soft: rgba(74, 165, 245, 0.12);
+    --accent-line: rgba(74, 165, 245, 0.34);
+    --peak:        #ffb020;   /* 高峰琥珀色 */
+    --peak-soft:   rgba(255, 176, 32, 0.12);
+    --peak-line:   rgba(255, 176, 32, 0.34);
+    --bar:         linear-gradient(90deg, #3fa9e8, #2f9fe6); /* 低谷进度条 */
+    --text:        #eaf4ee;
+    --muted:       #9fb8a8;
+    --dim:         #7f9789;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    color: var(--text);
+    background: #0a1610;
+    background-image: radial-gradient(1400px 900px at 50% 0%, #132c40 0%, #0e2233 48%, #0a1610 100%);
+    background-attachment: fixed;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100%;
+    padding: 18px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---------- 整体大面板：占满整个屏幕，左右共享同一渐变 ---------- */
+  .app {
+    display: flex;
+    width: 100%;
+    min-height: 100vh;
+    max-width: 1560px;
+    background: linear-gradient(175deg, #16324a 0%, #11283c 55%, #0b1a2b 100%);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 24px;
+    box-shadow: 0 30px 60px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    overflow: hidden;
+  }
+  .panel {
+    flex: 1 1 50%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 36px 40px;
+    position: relative;
+  }
+  /* 左右两栏都垂直居中 → 上、下同时对齐同一个垂直区域 */
+  .panel.left {
+    border-right: 1px solid rgba(255, 255, 255, 0.05);
+    justify-content: center;
+    padding: 30px;
+  }
+  .panel.right {
+    align-items: stretch;
+    justify-content: center;
+    padding: 30px;
+    /* 右栏顶部一点提亮，与左栏共享渐变，过渡柔和 */
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0));
+  }
+
+  /* ---------- 左栏：时钟 ---------- */
+  .clock-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .clock {
+    font-size: 56px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: #ffffff;
+    text-shadow: 0 0 24px rgba(58, 160, 240, 0.22);
+  }
+  .clock-date {
+    font-size: 18px;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .status-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 14px;
+    font-size: 15px;
+    color: var(--text);
+  }
+  .time-note {
+    margin-top: 8px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 5px var(--accent-soft);
+    flex: 0 0 auto;
+  }
+
+  /* ---------- 进度条 ---------- */
+  .window-block { margin-top: 24px; width: 100%; max-width: 460px; }
+  .window-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .bar-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .bar-label .tri {
+    width: 0; height: 0;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 7px solid #ff5252;
+    display: inline-block;
+  }
+  .bar-label.now-peak { color: var(--peak); }
+  .bar-label.now-peak .tri { border-top-color: var(--peak); }
+
+  .bar-track {
+    position: relative;
+    flex: 1 1 auto;
+    height: 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.09);   /* 剩余(未到)时间 = 暗色 */
+    overflow: visible;
+  }
+  .bar-fill {
+    position: absolute;
+    top: 0; bottom: 0; left: 0;
+    border-radius: 999px;
+    background: var(--bar);
+    box-shadow: 0 0 14px rgba(63, 169, 232, 0.55);
+    transition: width 1s linear;
+  }
+  .playhead {
+    position: absolute;
+    top: 50%;
+    width: 12px; height: 12px;
+    background: #ffffff;
+    border: 2px solid rgba(0, 0, 0, 0.35);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.15);
+    z-index: 3;
+    transition: left 1s linear;
+  }
+  .bar-countdown {
+    font-size: 13px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+
+  /* ---------- 左栏：吉祥物 / 名称 / 徽章 ---------- */
+  .mascot-wrap { margin-top: 24px; }
+  .avatar {
+    width: 150px; height: 150px;
+    border-radius: 18px;
+    overflow: hidden;
+    background: transparent;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  .avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+  .name {
+    margin-top: 16px;
+    text-align: center;
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: var(--accent);
+  }
+  .badge {
+    margin: 12px auto 0;
+    display: table;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-line);
+    padding: 8px 22px;
+    border-radius: 999px;
+  }
+  .badge.peak {
+    color: var(--peak);
+    background: var(--peak-soft);
+    border-color: var(--peak-line);
+  }
+
+  /* ---------- 右栏：价格表 ---------- */
+  .right-inner {
+    width: 100%;
+    max-width: 620px;
+    margin: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .table-title {
+    text-align: center;
+    font-size: 16px;
+    color: var(--muted);
+    letter-spacing: 0.3px;
+  }
+  .price-toggle {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .price-toggle button {
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--dim);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 6px 16px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .price-toggle button.on {
+    color: var(--accent);
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+  }
+
+  table {
+    width: 100%;
+    margin-top: 10px;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  thead th {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--dim);
+    text-align: right;
+    padding: 14px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  thead th:first-child { text-align: left; }
+  tbody td {
+    font-size: 17px;
+    text-align: right;
+    padding: 15px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody td:first-child {
+    text-align: left;
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 18px;
+    font-family: Menlo, Consolas, "Segoe UI Mono", monospace;
+  }
+  tbody td.num { color: var(--accent); font-weight: 600; }
+
+  .footer {
+    margin-top: 22px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--dim);
+  }
+
+  /* 窄屏回退成上下堆叠 */
+  @media (max-width: 880px) {
+    body { padding: 12px; }
+    .app { flex-direction: column; height: auto; max-height: none; border-radius: 18px; }
+    .panel { flex: 1 1 auto; padding: 32px 22px; }
+    .panel.left { border-right: none; border-bottom: 1px solid rgba(255,255,255,0.05); }
+    .panel.right { border-left: none; }
+    .clock { font-size: 44px; }
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <!-- 左栏：上半部分内容 -->
+    <section class="panel left">
+      <div class="clock-row">
+        <div class="clock" id="clock">--:--:--</div>
+        <div class="clock-date" id="clockDate">---- --</div>
+      </div>
+      <div class="status-line">
+        <span class="dot"></span>
+        <span id="statusText">--</span>
+      </div>
+      <div class="time-note" id="timeNote">高峰时段：北京时间 周一至周五 9:00–12:00、14:00–18:00</div>
+
+      <div class="window-block">
+        <div class="window-bar">
+          <div class="bar-label" id="barLabel"><span class="tri"></span>低谷时段</div>
+          <div class="bar-track">
+            <div class="bar-fill" id="barFill"></div>
+            <div class="playhead" id="playhead"></div>
+          </div>
+          <div class="bar-countdown" id="countdown">--</div>
+        </div>
+      </div>
+
+      <div class="mascot-wrap">
+        <div class="avatar">
+          <img id="mascotImg" src="mascot_valley.png" alt="梁文谷头像" />
+        </div>
+      </div>
+
+      <div class="name">梁文谷</div>
+      <div class="badge" id="badge">--</div>
+    </section>
+
+    <!-- 右栏：价格表 -->
+    <section class="panel right">
+      <div class="right-inner">
+        <div class="table-title" id="tableTitle">价格单位：元 / 百万 tokens</div>
+
+        <div class="price-toggle" id="priceToggle">
+          <button data-mode="auto" class="on">自动（跟随时段）</button>
+          <button data-mode="valley">空闲价</button>
+          <button data-mode="peak">高峰价</button>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>模型</th>
+              <th>输入（缓存命中）</th>
+              <th>输入（缓存未命中）</th>
+              <th>输出</th>
+            </tr>
+          </thead>
+          <tbody id="priceRows"></tbody>
+        </table>
+
+        <div class="footer">数据来源：DeepSeek API 官方文档（api-docs.deepseek.com）</div>
+      </div>
+    </section>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* =========================================================
+   * 价格配置（单位：元 / 百万 tokens）
+   * 值取自 DeepSeek 官方定价：
+   *   空闲时段 = 高峰时段的一半
+   *   高峰时段 = 北京时间周一至周五 9:00–12:00、14:00–18:00
+   * ========================================================= */
+  var MODELS = [
+    {
+      name: "deepseek-v4-flash",
+      valley: { hit: 0.05, miss: 1.5, output: 4.5 },
+      peak:   { hit: 0.10, miss: 3.0, output: 9.0 }
+    },
+    {
+      name: "deepseek-v4-pro",
+      valley: { hit: 0.15, miss: 4.5, output: 13.5 },
+      peak:   { hit: 0.30, miss: 9.0, output: 27.0 }
+    },
+    {
+      name: "deepseek-v4-flash-vision-exp",
+      valley: { hit: 0.05, miss: 1.5, output: 4.5 },
+      peak:   { hit: 0.10, miss: 3.0, output: 9.0 }
+    }
+  ];
+
+  /* 高峰时段：北京时间周一至周五 9:00–12:00 与 14:00–18:00；其余时间均为空闲(谷)时段 */
+  var PEAK_WINDOWS = [
+    { start: 9 * 60, end: 12 * 60 },   // 09:00 – 12:00
+    { start: 14 * 60, end: 18 * 60 }   // 14:00 – 18:00
+  ];
+  var WEEK = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+  var el = {
+    clock: document.getElementById("clock"),
+    clockDate: document.getElementById("clockDate"),
+    statusText: document.getElementById("statusText"),
+    barLabel: document.getElementById("barLabel"),
+    barFill: document.getElementById("barFill"),
+    playhead: document.getElementById("playhead"),
+    countdown: document.getElementById("countdown"),
+    badge: document.getElementById("badge"),
+    mascotImg: document.getElementById("mascotImg"),
+    tableTitle: document.getElementById("tableTitle"),
+    rows: document.getElementById("priceRows")
+  };
+
+  var mode = "auto";   // auto | valley | peak
+
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function isWeekend(d) {
+    var w = d.getDay();
+    return w === 0 || w === 6;
+  }
+  function minutesOfDay(d) {
+    return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+  }
+  // 高峰 = 周一至周五处于任一高峰窗口内；其余（含周末）一律为空闲(谷)
+  function isPeakTime(now) {
+    if (isWeekend(now)) return false;
+    var m = minutesOfDay(now);
+    for (var i = 0; i < PEAK_WINDOWS.length; i++) {
+      var w = PEAK_WINDOWS[i];
+      if (m >= w.start && m < w.end) return true;
+    }
+    return false;
+  }
+  function isValley(now) { return !isPeakTime(now); }
+
+  // 当前时刻所处阶段：'peak' | 'valley'
+  function phaseAt(d) {
+    if (isPeakTime(d)) return "peak";
+    return "valley";
+  }
+
+  // 真实阶段切换点只发生在工作日 9:00/12:00/14:00/18:00（其余时间空闲连续跨越午夜/周末）
+  function boundaryMins(day) {
+    if (isWeekend(day)) return [];
+    return [540, 720, 840, 1080]; // 9:00, 12:00, 14:00, 18:00
+  }
+  function mapDay(d, m0) {
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(m0 / 60), m0 % 60, 0);
+  }
+
+  // 相邻阶段边界：leftBoundary = 当前段开始时刻，rightBoundary = 当前段结束时刻
+  function boundaries(now) {
+    var d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var before = [], after = [];
+    for (var k = -7; k <= 7; k++) {
+      var day = new Date(d.getFullYear(), d.getMonth(), d.getDate() + k);
+      var ms = boundaryMins(day);
+      for (var i = 0; i < ms.length; i++) {
+        var t = mapDay(day, ms[i]);
+        if (t.getTime() <= now.getTime()) before.push(t);
+        else after.push(t);
+      }
+    }
+    if (before.length) before.sort(function (a, b) { return a - b; });
+    if (after.length) after.sort(function (a, b) { return a - b; });
+    var left = before.length ? before[before.length - 1] : null;
+    var right = after.length ? after[0] : null;
+    return { left: left, right: right };
+  }
+
+  function diffText(a, b) {
+    var ms = Math.max(0, b.getTime() - a.getTime());
+    var totalSec = Math.floor(ms / 1000);
+    var sec = totalSec % 60;
+    var totalMin = Math.floor(totalSec / 60);
+    var min = totalMin % 60;
+    var h = Math.floor(totalMin / 60) % 24;
+    var days = Math.floor(totalMin / 1440);
+    var parts = [];
+    if (days > 0) parts.push(days + "天");
+    if (h > 0 || days > 0) parts.push(h + "小时");
+    if (min > 0 || h > 0 || days > 0) parts.push(min + "分");
+    parts.push(sec + "秒");
+    return parts.join("");
+  }
+
+  function renderPrices(valley) {
+    var html = MODELS.map(function (m) {
+      var p = valley ? m.valley : m.peak;
+      function f(x) { return (Math.round(x * 100) / 100).toString(); }
+      return "<tr>" +
+        "<td>" + m.name + "</td>" +
+        '<td class="num">' + f(p.hit) + "</td>" +
+        '<td class="num">' + f(p.miss) + "</td>" +
+        '<td class="num">' + f(p.output) + "</td>" +
+        "</tr>";
+    }).join("");
+    el.rows.innerHTML = html;
+  }
+
+  function render() {
+    var now = new Date();
+    var valley = isValley(now);
+    var wk = isWeekend(now);
+
+    // 时钟 + 日期
+    el.clock.textContent = pad(now.getHours()) + ":" + pad(now.getMinutes()) + ":" + pad(now.getSeconds());
+    el.clockDate.textContent =
+      now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate()) + " " + WEEK[now.getDay()];
+
+    // 状态行
+    var statusText = wk
+      ? "今日周末，全天按空闲（谷）时段计费"
+      : "今日工作日，高峰时段 09:00–12:00、14:00–18:00";
+    el.statusText.textContent = statusText;
+
+    // 徽章 + 头像
+    if (valley) {
+      el.badge.textContent = "当前处于空闲（谷）时段";
+      el.badge.classList.remove("peak");
+      el.barLabel.classList.remove("now-peak");
+      el.barLabel.innerHTML = '<span class="tri"></span>低谷时段';
+      el.mascotImg.src = "mascot_valley.png";
+    } else {
+      el.badge.textContent = "当前处于高峰时段";
+      el.badge.classList.add("peak");
+      el.barLabel.classList.add("now-peak");
+      el.barLabel.innerHTML = '<span class="tri"></span>高峰时段';
+      el.mascotImg.src = "mascot_peak.png";
+    }
+
+    // 进度条 = 从「本段开始」到「本段结束」的完成度；右侧倒计时到下一个阶段
+    var bd = boundaries(now);
+    var segStart = bd.left ? bd.left.getTime() : now.getTime();
+    var segEnd = bd.right ? bd.right.getTime() : now.getTime() + 1;
+    var total = segEnd - segStart;
+    var prog = total > 0 ? (now.getTime() - segStart) / total : 0;
+    prog = Math.max(0, Math.min(1, prog));
+    el.barFill.style.width = (prog * 100) + "%";
+    el.playhead.style.left = (prog * 100) + "%";
+    el.countdown.textContent = bd.right
+      ? "距" + (phaseAt(bd.right) === "peak" ? "高峰时段" : "低谷时段") + "还有 " + diffText(now, bd.right)
+      : "--";
+
+    // 价格表
+    var showValley = mode === "valley" || (mode === "auto" && valley);
+    el.tableTitle.textContent = "价格单位：元 / 百万 tokens（" + (showValley ? "空闲时段" : "高峰时段") + "）";
+    renderPrices(showValley);
+  }
+
+  // 价格切换
+  document.getElementById("priceToggle").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    mode = b.dataset.mode;
+    document.querySelectorAll("#priceToggle button").forEach(function (x) { x.classList.remove("on"); });
+    b.classList.add("on");
+    render();
+  });
+
+  render();
+  setInterval(render, 1000);
+})();
+</script>
+</body>
+</html>
